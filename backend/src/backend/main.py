@@ -1,9 +1,11 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from .db import session,engine
 from .models import Task
-from .db import session
+from .db_model import Base, Task as TaskDB
 
 app = FastAPI()
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -17,6 +19,7 @@ tasks_data = [
     Task(id=2, text="Study for Exam", status="complete"),
     Task(id=3, text="Workout", status="doing"),
 ]
+Base.metadata.create_all(bind=engine)
 
 
 # default
@@ -28,6 +31,8 @@ def greet():
 # read
 @app.get("/tasks")
 def get_tasks():
+    db = session()
+    db.query()
     return tasks_data
 
 
