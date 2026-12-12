@@ -2,7 +2,7 @@
 
 A full-stack task management application built with React and FastAPI.
 
-The frontend provides task creation, editing, deletion, completion tracking, and an in-progress status. The backend exposes a REST API and currently stores tasks in memory.
+The frontend provides task creation, editing, deletion, completion tracking, and an in-progress status. The backend exposes a REST API backed by PostgreSQL.
 
 ## Features
 
@@ -30,8 +30,9 @@ The frontend provides task creation, editing, deletion, completion tracking, and
 - FastAPI
 - Pydantic
 - SQLAlchemy
+- PostgreSQL
+- `psycopg2`
 - python-dotenv
-- PostgreSQL driver (`psycopg2`)
 - Uvicorn
 - Python 3.14+
 
@@ -50,18 +51,40 @@ FastApi/
 ├── backend/
 │   ├── src/backend/
 │   │   ├── main.py       # FastAPI application and routes
-│   │   ├── models.py     # Pydantic task model
-│   │   ├── db.py         # SQLAlchemy engine configuration
-│   │   └── db_model.py   # Reserved for the database model
-│   └── pyproject.toml
-└── README.md
+│   │   ├── models.py     # Pydantic task model and validation
+│   │   ├── db.py         # SQLAlchemy engine and session factory
+│   │   └── db_model.py   # SQLAlchemy task table model
+│   ├── pyproject.toml
+│   └── README.md
+└── .gitignore
 ```
 
 ## Prerequisites
 
 - Node.js and npm
 - Python 3.14 or newer
+- PostgreSQL
 - [`uv`](https://docs.astral.sh/uv/) for backend dependency management
+
+## Database Setup
+
+Create a PostgreSQL database:
+
+```sql
+CREATE DATABASE practice;
+```
+
+Create `backend/.env`:
+
+```dotenv
+db_url=postgresql+psycopg2://USER:PASSWORD@localhost:5432/practice
+```
+
+Use the username, password, host, port, and database name for your PostgreSQL instance. The `db_url` key is read directly by `backend/src/backend/db.py`.
+
+The shared `.gitignore` excludes `.env` and `.env.local`; never commit credentials.
+
+If PostgreSQL runs in Docker, map the container's `5432` port to a free host port and use that host port in `db_url`.
 
 ## Setup
 
@@ -73,12 +96,12 @@ uv sync
 uv run uvicorn backend.main:app --reload
 ```
 
-The API will be available at <http://localhost:8000>. Interactive documentation is available at:
+The API is available at <http://localhost:8000>. Interactive documentation is available at:
 
 - Swagger UI: <http://localhost:8000/docs>
 - ReDoc: <http://localhost:8000/redoc>
 
-> **Database environment:** `backend/src/backend/db.py` loads `db_url` from an environment file. However, database persistence is not yet connected to the task routes. The API currently uses an in-memory task list.
+At startup, the backend creates the `tasks` table if it does not exist. If the table is empty, it inserts the three sample tasks.
 
 ### 2. Start the frontend
 
@@ -90,25 +113,15 @@ npm install
 npm run dev
 ```
 
-Vite will print the local frontend URL, normally <http://localhost:5173>.
+Vite normally serves the frontend at <http://localhost:5173>.
 
-## Environment Variables
+## Frontend Environment
 
-Create a `.env` file in the `backend` directory if you plan to use the database scaffolding:
-
-```dotenv
-db_url=postgresql://USER:PASSWORD@HOST:PORT/DATABASE
-```
-
-The shared `.gitignore` excludes `.env` and `.env.local`; never commit credentials.
-
-The frontend can override the backend address:
+The frontend uses `http://localhost:8000` by default. To override it, create `frontend/.env`:
 
 ```dotenv
 VITE_API_BASE=http://localhost:8000
 ```
-
-If it is not set, the frontend uses `http://localhost:8000`.
 
 ## API Endpoints
 
@@ -117,8 +130,7 @@ If it is not set, the frontend uses `http://localhost:8000`.
 | `GET` | `/` | Returns a backend greeting |
 | `GET` | `/tasks` | Lists all tasks |
 | `POST` | `/tasks` | Creates a task |
-| `PUT` | `/tasks/status/{id}?status=pending` | Updates a task status |
-| `PUT` | `/tasks/edit/{id}` | Updates a task's text |
+| `PUT` | `/tasks/{id}` | Updates task text and status |
 | `DELETE` | `/tasks/{id}` | Deletes a task |
 
 ### Task shape
@@ -137,6 +149,8 @@ Valid status values are:
 - `doing`
 - `complete`
 
+`text` is required, trimmed, and must not be empty. If `status` is omitted when creating a task, it defaults to `pending`.
+
 ### Create a task
 
 ```bash
@@ -145,16 +159,12 @@ curl -X POST http://localhost:8000/tasks \
   -d '{"text":"Write README","status":"pending"}'
 ```
 
-### Update status
+### Update a task
+
+`PUT /tasks/{id}` expects the complete task fields:
 
 ```bash
-curl -X PUT "http://localhost:8000/tasks/status/1?status=doing"
-```
-
-### Edit a task
-
-```bash
-curl -X PUT http://localhost:8000/tasks/edit/1 \
+curl -X PUT http://localhost:8000/tasks/1 \
   -H "Content-Type: application/json" \
   -d '{"id":1,"text":"Clean bedroom","status":"doing"}'
 ```
@@ -164,6 +174,25 @@ curl -X PUT http://localhost:8000/tasks/edit/1 \
 ```bash
 curl -X DELETE http://localhost:8000/tasks/1
 ```
+
+Deleting or updating a missing task returns `404`.
+
+## Database Schema
+
+The `tasks` table contains:
+
+```text
+id       INTEGER PRIMARY KEY
+text     VARCHAR NOT NULL
+status   VARCHAR NOT NULL DEFAULT 'pending'
+```
+
+The table enforces:
+
+- `status IN ('pending', 'doing', 'complete')`
+- `length(trim(text)) > 0`
+
+The primary key uses a PostgreSQL sequence for generated IDs. The sample tasks in `main.py` are used only to seed an empty database.
 
 ## Development Commands
 
@@ -192,23 +221,40 @@ cd backend
 uv run python -m compileall -q src
 ```
 
-## Current Persistence Status
+## Troubleshooting
 
-The project includes SQLAlchemy and PostgreSQL dependencies plus `db.py`, but database-backed task operations have not been implemented yet:
+### `ModuleNotFoundError: No module named 'psycopg'`
 
-- `tasks_data` remains the source of truth.
-- Changes disappear when the backend process restarts.
-- `db_model.py` is currently empty.
-- No database tables or migrations are configured.
-- The API does not yet use the SQLAlchemy session.
+The URL is selecting psycopg 3, but only `psycopg2` is installed.
 
-Completing persistence requires defining an ORM task model, creating database tables or migrations, and replacing the in-memory CRUD operations with SQLAlchemy queries.
+Use the explicit psycopg2 driver:
+
+```dotenv
+db_url=postgresql+psycopg2://USER:PASSWORD@localhost:5432/practice
+```
+
+Or install psycopg 3 and use `postgresql+psycopg://`:
+
+```bash
+uv add "psycopg[binary]"
+```
+
+### Duplicate primary-key errors
+
+If rows were inserted with explicit IDs, reset the sequence:
+
+```sql
+SELECT setval(
+  pg_get_serial_sequence('tasks', 'id'),
+  COALESCE((SELECT MAX(id) FROM tasks), 0) + 1,
+  false
+);
+```
 
 ## Known Limitations
 
 - No authentication or per-user task ownership
 - No automated backend or frontend tests
-- No persistent database storage yet
+- No Alembic migrations; schema changes require manual SQL or recreating the table
 - CORS allows all origins
-- The in-memory store is reset after a backend restart
-- Status updates do not currently return a Pydantic validation response for arbitrary status strings
+- `PUT /tasks/{id}` requires the complete task object rather than a partial update

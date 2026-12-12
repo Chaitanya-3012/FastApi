@@ -1,11 +1,13 @@
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from .db import session,engine
+from sqlalchemy.orm.session import Session
+
+from .db import engine, session
+from .db_model import Base
+from .db_model import Task as TaskDB
 from .models import Task
-from .db_model import Base, Task as TaskDB
 
 app = FastAPI()
-
 
 app.add_middleware(
     CORSMiddleware,
@@ -20,7 +22,28 @@ tasks_data = [
     Task(id=3, text="Workout", status="doing"),
 ]
 Base.metadata.create_all(bind=engine)
+def get_db():
+    db = session()
+    try:
+        yield db
+    finally:
+        db.close()
 
+def init_db():
+    db = session()
+    try:
+        count = db.query(TaskDB).count()
+
+        if count == 0:
+            for task in tasks_data:
+                db.add(TaskDB(text=task.text, status=task.status))
+
+            db.commit()
+    finally:
+        db.close()
+
+
+init_db()
 
 # default
 @app.get("/")
@@ -30,46 +53,42 @@ def greet():
 
 # read
 @app.get("/tasks")
-def get_tasks():
-    db = session()
-    db.query()
-    return tasks_data
+def get_tasks(db : Session = Depends(get_db)):
+    db_tasks = db.query(TaskDB).all()
+    return db_tasks
 
 
 # create
 @app.post("/tasks", response_model=Task)
-def create_task(task: Task):
-    new_id = max((t.id for t in tasks_data), default=0) + 1
-    new_task = Task(id=new_id, text=task.text, status=task.status)
-    tasks_data.append(new_task)
-    return new_task
-
-
-# update status
-@app.put("/tasks/status/{id}")
-def update_task(id: int, status: str):
-    for i in range(0, len(tasks_data)):
-        if tasks_data[i].id == id:
-            tasks_data[i].status = status
-            return tasks_data[i]
-    return {"message": "Task not found."}
+def create_task(task: Task, db: Session = Depends(get_db)):
+    db_task = TaskDB(text=task.text, status=task.status)
+    db.add(db_task)
+    db.commit()
+    db.refresh(db_task)
+    return db_task
 
 
 # update task
-@app.put("/tasks/edit/{id}")
-def edit_task(id: int, task: Task):
-    for i in range(0, len(tasks_data)):
-        if tasks_data[i].id == id:
-            tasks_data[i].text = task.text
-            break
-    return {"message": "Task updated successfully."}
+@app.put("/tasks/{id}", response_model=Task)
+def update_task(id: int, task: Task, db: Session = Depends(get_db)):
+    db_task = db.get(TaskDB, id)
+    if db_task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
 
+    db_task.text = task.text
+    db_task.status = task.status
+
+    db.commit()
+    db.refresh(db_task)
+    return db_task
 
 # delete
 @app.delete("/tasks/{id}")
-def delete_task(id: int):
-    for i in range(0, len(tasks_data)):
-        if tasks_data[i].id == id:
-            tasks_data.pop(i)
-            break
+def delete_task(id: int, db: Session = Depends(get_db)):
+    db_task = db.get(TaskDB, id)
+    if db_task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+
+    db.delete(db_task)
+    db.commit()
     return {"message": "Task deleted successfully."}

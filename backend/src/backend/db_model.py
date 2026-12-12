@@ -16,6 +16,6 @@ class Task(Base):
             name="ck_task_text_not_empty",
         ),
     )
-    id = Column(Integer, primary_key=True)
+    id = Column(Integer, primary_key=True, autoincrement=True)
     text = Column(String, nullable=False)
     status = Column(String, default="pending", server_default="pending", nullable=False)
