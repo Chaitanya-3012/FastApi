@@ -221,6 +221,37 @@ cd backend
 uv run python -m compileall -q src
 ```
 
+## Testing
+
+The backend uses `pytest` with FastAPI's test client.
+
+### Create the test database
+
+```sql
+CREATE DATABASE practice_test;
+```
+
+### Configure the test database
+
+Create `backend/.env.test`:
+
+```dotenv
+TEST_DB_URL=postgresql+psycopg2://USER:PASSWORD@localhost:5432/practice_test
+```
+
+Do not commit `.env.test`. The root `.gitignore` excludes `.env.*` files.
+
+The test fixtures drop and recreate the tables before each test. They also refuse to run unless the configured database name ends in `_test`, which prevents accidentally deleting development data.
+
+### Run the tests
+
+```bash
+cd backend
+uv run pytest -q
+```
+
+Test files live in `backend/tests/` and cover the API root, task listing, creation, default status, text validation, invalid status, updates, deletion, and missing-task `404` responses.
+
 ## Troubleshooting
 
 ### `ModuleNotFoundError: No module named 'psycopg'`
@@ -254,7 +285,7 @@ SELECT setval(
 ## Known Limitations
 
 - No authentication or per-user task ownership
-- No automated backend or frontend tests
+- Backend tests exist, but there are no frontend tests yet
 - No Alembic migrations; schema changes require manual SQL or recreating the table
 - CORS allows all origins
 - `PUT /tasks/{id}` requires the complete task object rather than a partial update

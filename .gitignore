@@ -4,7 +4,8 @@ Thumbs.db
 
 # Env (shared across frontend + backend)
 .env
-.env.local
+.env.*
+!.env.example
 
 # IDE
 .idea/
